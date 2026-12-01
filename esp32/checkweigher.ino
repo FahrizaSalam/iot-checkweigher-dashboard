@@ -138,6 +138,7 @@ long bacaRawStabil() {
   const int jumlahSampel = 7;
   long data[jumlahSampel];
 
+  // Ambil 7 sampel raw dari HX711 dengan batas waktu tunggu 200 ms per sampel.
   for (int i = 0; i < jumlahSampel; i++) {
     unsigned long waitStart = millis();
     while (!scale.is_ready()) {
@@ -147,6 +148,7 @@ long bacaRawStabil() {
     data[i] = scale.read();
   }
 
+  // Urutkan sampel untuk membuang noise lonjakan ekstrem di ujung bawah dan atas.
   for (int i = 0; i < jumlahSampel - 1; i++) {
     for (int j = i + 1; j < jumlahSampel; j++) {
       if (data[i] > data[j]) {
@@ -189,6 +191,7 @@ void runInteractiveCalibration() {
   Serial.println("Menunggu 3 detik untuk mengunci titik nol (Tare)...");
   delay(3000);
 
+  // Tahap 1: Ambil nilai titik nol (tare) saat timbangan kosong.
   zero_offset = bacaRawStabil();
   Serial.printf("[KALIBRASI] Tare selesai! Zero Offset terkunci di: %ld\n", zero_offset);
   Serial.println("\nLangkah 2: Letakkan barang uji di atas load cell,");
@@ -196,6 +199,7 @@ void runInteractiveCalibration() {
 
   while (Serial.available()) Serial.read();
 
+  // Tahap 2: Tunggu input berat referensi (gram) dari Serial Monitor.
   String input = "";
   while (true) {
     if (Serial.available() > 0) {
@@ -215,6 +219,7 @@ void runInteractiveCalibration() {
   Serial.printf("[KALIBRASI] Mengukur beban %.1f g, jangan sentuh load cell...\n", knownWeight);
   delay(1000);
 
+  // Hitung faktor kalibrasi baru dari selisih pembacaan raw beban terhadap titik nol.
   long rawBeban = bacaRawStabil();
   long selisihRaw = rawBeban - zero_offset;
 
@@ -284,6 +289,7 @@ void publishConveyorRPM() {
 
 // Menangani pesan kontrol, threshold toleransi, dan setpoint RPM yang masuk dari broker MQTT.
 void mqttCallback(char* topicName, byte* payload, unsigned int len) {
+  // Salin payload ke buffer null-terminated agar aman diparsing.
   char msg[256];
   unsigned int n = len < sizeof(msg) - 1 ? len : sizeof(msg) - 1;
   memcpy(msg, payload, n);
@@ -292,6 +298,7 @@ void mqttCallback(char* topicName, byte* payload, unsigned int len) {
   String t = String(topicName);
   Serial.printf("[MQTT] Pesan masuk topik=%s payload=%s\n", topicName, msg);
 
+  // Proses perintah kontrol motor dan tare dari dashboard.
   if (t == "checkweigher/command") {
     JsonDocument doc;
     if (deserializeJson(doc, msg) != DeserializationError::Ok) return;
@@ -310,6 +317,7 @@ void mqttCallback(char* topicName, byte* payload, unsigned int len) {
       resetCycle();
     }
   }
+  // Perbarui batas toleransi berat ringan dan maksimum.
   else if (t == "checkweigher/config/threshold") {
     JsonDocument doc;
     if (deserializeJson(doc, msg) != DeserializationError::Ok) return;
@@ -318,6 +326,7 @@ void mqttCallback(char* topicName, byte* payload, unsigned int len) {
     if (!doc["tolerance_max"].isNull()) toleranceMax = doc["tolerance_max"].as<float>();
     Serial.printf("[CMD] Threshold update dari web: min=%.1f max=%.1f\n", toleranceMin, toleranceMax);
   }
+  // Perbarui target kecepatan setpoint RPM konveyor.
   else if (t == "checkweigher/config/setpoint") {
     JsonDocument doc;
     if (deserializeJson(doc, msg) != DeserializationError::Ok) return;
@@ -428,22 +437,26 @@ void updatePID() {
   float dt = (now - lastT) / 1000.0;
   lastT = now;
 
+  // Baca jumlah pulsa encoder secara atomik agar tidak bentrok dengan interrupt.
   noInterrupts();
   long pulses = encoderValue;
   interrupts();
   long delta = pulses - lastPulses;
   lastPulses = pulses;
 
+  // Konversi pulsa ke RPM lalu haluskan dengan Exponential Moving Average.
   float rpmRaw = ((float)abs(delta) / PULSES_PER_SHAFT_REV) / dt * 60.0;
   rpmFiltered = RPM_FILTER_ALPHA * rpmRaw + (1.0 - RPM_FILTER_ALPHA) * rpmFiltered;
 
   if (!conveyorRunning) return;
 
+  // Kumpulkan sampel RPM untuk rata-rata siklus setelah masa akselerasi 500 ms.
   if (pendingWeighingPublish && (now - conveyorCycleStartMs >= 500)) {
     cycleRpmSum += rpmFiltered;
     cycleRpmCount++;
   }
 
+  // Hitung komponen P, I (dengan batas anti-windup), dan D untuk output PWM motor.
   float error = setpointRPM - rpmFiltered;
   float pTerm = Kp * error;
 
@@ -504,25 +517,30 @@ void setup() {
   Serial.begin(115200);
   while (!Serial);
 
+  // Konfigurasi servo sortir dan arahkan ke jalur lurus awal.
   ESP32PWM::allocateTimer(0);
   sortingServo.setPeriodHertz(50);
   sortingServo.attach(PIN_SERVO, 500, 2400);
   sortingServo.write(SERVO_STRAIGHT);
 
+  // Konfigurasi driver motor L298N dan kanal PWM.
   pinMode(IN1, OUTPUT);
   pinMode(IN2, OUTPUT);
   ledcAttachChannel(ENA, freq, resolution, 8);
   stopConveyor();
 
+  // Konfigurasi pin encoder dengan interrupt RISING dan pin sensor IR.
   pinMode(ENC_A, INPUT_PULLUP);
   pinMode(ENC_B, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(ENC_A), handleEncoder, RISING);
 
   pinMode(PIN_IR_SENSOR, INPUT);
 
+  // Inisialisasi antarmuka SPI dan pembaca kartu RFID MFRC522.
   SPI.begin(PIN_RFID_SCK, PIN_RFID_MISO, PIN_RFID_MOSI, PIN_RFID_SS);
   rfid.PCD_Init();
 
+  // Inisialisasi loadcell HX711 dan lakukan tare awal saat boot.
   scale.begin(PIN_HX711_DT, PIN_HX711_SCK);
   while (!scale.is_ready()) {
     Serial.println("[LOADCELL] Menunggu modul HX711 siap...");
@@ -531,6 +549,7 @@ void setup() {
   Serial.println("[LOADCELL] Pastikan timbangan KOSONG saat boot untuk tare (nol)...");
   prosesTare();
 
+  // Hubungkan ESP32 ke jaringan WiFi dan sinkronkan waktu melalui NTP.
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS, WIFI_CHANNEL);
@@ -556,6 +575,7 @@ void setup() {
     Serial.println(" gagal (lanjut tanpa MQTT).");
   }
 
+  // Konfigurasi alamat broker, callback, dan batas buffer MQTT.
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(mqttCallback);
   mqtt.setBufferSize(1024);
@@ -573,6 +593,7 @@ void setup() {
 
 // Menjalankan rutinitas background dan alur state machine checkweigher secara terus-menerus.
 void loop() {
+  // Jalankan tugas background non-blocking: MQTT, telemetri, PID, dan perintah serial.
   mqttLoop();
   telemetryLoop();
   updatePID();
@@ -585,6 +606,7 @@ void loop() {
 
   switch (state) {
 
+    // Tahap 1: Tunggu kartu/tag RFID dipindai dan baca UID-nya.
     case WAIT_RFID: {
       if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
         currentUID = "";
@@ -612,6 +634,7 @@ void loop() {
       break;
     }
 
+    // Tahap 2: Tunggu barang diletakkan di atas loadcell hingga melewati ambang berat minimum.
     case WAIT_ITEM_ON_SCALE: {
       static unsigned long lastDbg = 0;
 
@@ -642,6 +665,7 @@ void loop() {
       break;
     }
 
+    // Tahap 3: Tunggu stabilisasi beban, hitung rata-rata berat, tentukan kategori, lalu jalankan konveyor.
     case WEIGHING: {
       if (millis() - stateStart < SETTLE_MS) break;
 
@@ -684,6 +708,7 @@ void loop() {
       break;
     }
 
+    // Tahap 4: Pantau sensor IR hingga barang mencapai titik sortir atau batas waktu perjalanan habis.
     case CONVEYOR_RUN: {
       if (irDetected()) {
         Serial.println("[IR] Barang tiba di tempat sortir.");
@@ -697,6 +722,7 @@ void loop() {
       break;
     }
 
+    // Tahap 5: Gerakkan servo ke sudut sortir jika barang RINGAN, atau biarkan lurus jika BERAT.
     case SORTING: {
       if (currentCategory == "RINGAN") {
         Serial.println("[SERVO] RINGAN -> servo 90 derajat (belok ke wadah sortir).");
@@ -710,6 +736,7 @@ void loop() {
       break;
     }
 
+    // Tahap 6: Tunggu sensor IR bebas dari barang selama jeda aman sebelum mereset siklus.
     case WAIT_CLEAR: {
       if (!irDetected()) {
         if (!irClearSeen) {

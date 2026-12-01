@@ -115,4 +115,3 @@ func (ctl *HistoryController) ExportCSV(c fiber.Ctx) error {
 
 	return nil
 }
-
