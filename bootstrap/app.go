@@ -25,6 +25,7 @@ func NewApp() *fiber.App {
 	engine.Reload(config.Env("APP_ENV", "local") == "local")
 	engine.AddFunc("tanggal", helpers.Tanggal)
 	engine.AddFunc("formatWeight", helpers.FormatWeight)
+	engine.AddFunc("formatSpeed", helpers.FormatSpeed)
 	engine.AddFunc("hasPrefix", strings.HasPrefix)
 	engine.AddFunc("add", func(a, b int) int { return a + b })
 

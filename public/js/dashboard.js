@@ -83,6 +83,12 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    // Mengubah nilai kecepatan mentah menjadi angka valid dan memotong noise subnormal ke nol.
+    function parseSpeed(val) {
+        const num = typeof val === 'number' ? val : parseFloat(val) || 0;
+        return num < 0.05 ? 0 : num;
+    }
+
     const canvasRpm = document.getElementById('rpmChart');
     let rpmChart = null;
 
@@ -90,7 +96,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const ctxRpm = canvasRpm.getContext('2d');
         const sortedLogs = initialConveyorLogs.slice().reverse();
         const rpmLabels = sortedLogs.map(l => l.recorded_at ? new Date(l.recorded_at).toLocaleTimeString() : '');
-        const rpmActual = sortedLogs.map(l => typeof l.actual_rpm === 'number' ? l.actual_rpm : parseFloat(l.actual_rpm) || 0);
+        const rpmActual = sortedLogs.map(l => parseSpeed(l.actual_rpm));
         const rpmSetpoint = sortedLogs.map(l => typeof l.setpoint_rpm === 'number' ? l.setpoint_rpm : parseFloat(l.setpoint_rpm) || defaultSetpoint);
 
         rpmChart = new Chart(ctxRpm, {
@@ -189,7 +195,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     updateEsp32Badges(true);
                     const w = message.data;
                     const weightVal = typeof w.weight === 'number' ? w.weight : parseFloat(w.weight) || 0;
-                    const speedVal = typeof w.conveyor_speed === 'number' ? w.conveyor_speed : parseFloat(w.conveyor_speed) || 0;
+                    const speedVal = parseSpeed(w.conveyor_speed);
 
                     const valWeight = document.getElementById('valWeight');
                     const valSpeed = document.getElementById('valSpeed');
@@ -253,7 +259,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 else if (message.type === 'conveyor_rpm') {
                     updateEsp32Badges(true);
                     const l = message.data;
-                    const actualRpm = typeof l.actual_rpm === 'number' ? l.actual_rpm : parseFloat(l.actual_rpm) || 0;
+                    const actualRpm = parseSpeed(l.actual_rpm);
                     const setpointRpm = typeof l.setpoint_rpm === 'number' ? l.setpoint_rpm : parseFloat(l.setpoint_rpm) || defaultSetpoint;
 
                     const valSpeed = document.getElementById('valSpeed');

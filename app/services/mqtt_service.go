@@ -77,6 +77,14 @@ func (s *MQTTService) Subscribe() {
 	log.Println("[MQTT] Berlangganan topik penimbangan, telemetri RPM, dan status perangkat")
 }
 
+// normaliseSpeed memotong nilai kecepatan subnormal atau di bawah ambang baca menjadi nol.
+func normaliseSpeed(rpm float64) float64 {
+	if rpm < 0.05 {
+		return 0
+	}
+	return rpm
+}
+
 // handleWeighing memproses pesan hasil penimbangan, menyimpan ke database, dan menyiarkan ke dashboard.
 func (s *MQTTService) handleWeighing(payload []byte) {
 	var data struct {
@@ -123,7 +131,7 @@ func (s *MQTTService) handleWeighing(payload []byte) {
 		RfidUID:       data.RfidUID,
 		Weight:        data.Weight,
 		Category:      category,
-		ConveyorSpeed: data.ConveyorSpeed,
+		ConveyorSpeed: normaliseSpeed(data.ConveyorSpeed),
 		MeasuredAt:    measuredAt,
 	}
 
@@ -203,7 +211,7 @@ func (s *MQTTService) handleConveyorRPM(payload []byte) {
 	}
 
 	logEntry := models.ConveyorLog{
-		ActualRPM:   data.ActualRPM,
+		ActualRPM:   normaliseSpeed(data.ActualRPM),
 		SetpointRPM: setpoint,
 		PWMValue:    data.PWMValue,
 		RecordedAt:  recordedAt,

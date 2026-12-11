@@ -447,6 +447,10 @@ void updatePID() {
   // Konversi pulsa ke RPM lalu haluskan dengan Exponential Moving Average.
   float rpmRaw = ((float)abs(delta) / PULSES_PER_SHAFT_REV) / dt * 60.0;
   rpmFiltered = RPM_FILTER_ALPHA * rpmRaw + (1.0 - RPM_FILTER_ALPHA) * rpmFiltered;
+  // Potong nilai sangat kecil ke nol agar tidak terjebak di subnormal float32 saat berhenti.
+  if (rpmRaw == 0.0 && rpmFiltered < 0.05) {
+    rpmFiltered = 0.0;
+  }
 
   if (!conveyorRunning) return;
 
